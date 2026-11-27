@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build/
+.DS_Store
+*.log
+
+# Capacitor generated web & build artifacts (re-generated in CI via npm run build && npx cap sync ios)
+ios/App/App/public/
+ios/App/build/
+ios/App/Pods/
