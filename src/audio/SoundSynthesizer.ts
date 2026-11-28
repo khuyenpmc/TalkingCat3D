@@ -784,11 +784,15 @@ export class SoundSynthesizer {
     });
   }
 
-  // 29. Cheerful Children's Singing Melody ("Meo meo meo, rửa mặt như mèo") via Self-Managed WAV
-  public playSingingSong(onLipSync?: (amp: number) => void, onEnd?: () => void) {
+  // 29. Cheerful Children's Singing Melody via Self-Managed WAV
+  public playSingingSong(
+    onLipSync?: (amp: number) => void,
+    onEnd?: () => void,
+    customNotes?: [number, number][]
+  ) {
     this.stopCatSpeech();
 
-    const notes: [number, number][] = [
+    const notes: [number, number][] = customNotes && customNotes.length > 0 ? customNotes : [
       [523.25, 220],
       [523.25, 220],
       [659.25, 280],

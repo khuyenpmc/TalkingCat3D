@@ -3,7 +3,7 @@ import {
   Palette, Settings, Smile, Utensils, Bath, Moon,
   ShowerHead, DoorClosed, Lightbulb, Sparkles, Tag, Check, X,
   Music, Laugh, HeartHandshake, ShieldAlert, Footprints,
-  ChevronLeft, ChevronRight, Shirt, Crown, Glasses, Mic, MicOff
+  ChevronLeft, ChevronRight, Shirt, Crown, Glasses, Mic, MicOff, GraduationCap
 } from 'lucide-react';
 import { RoomType } from '../App';
 import { FUR_PRESETS, CatGender, CatOutfit } from '../graphics/CatCharacter';
@@ -48,6 +48,7 @@ interface OverlayUIProps {
   onToggleGlasses?: () => void;
   isMicActive?: boolean;
   onToggleMic?: () => void;
+  onOpenLearning?: () => void;
 }
 
 export const OverlayUI: React.FC<OverlayUIProps> = ({
@@ -88,7 +89,8 @@ export const OverlayUI: React.FC<OverlayUIProps> = ({
   onToggleHat,
   onToggleGlasses,
   isMicActive = false,
-  onToggleMic
+  onToggleMic,
+  onOpenLearning
 }) => {
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showWardrobe, setShowWardrobe] = useState(false);
@@ -465,8 +467,26 @@ export const OverlayUI: React.FC<OverlayUIProps> = ({
             </div>
           ) : <div />}
 
-          {/* Right Top Controls: Mic Toggle (for iPhone loudspeaker vs mimic) + Parental Gate */}
+          {/* Right Top Controls: Learning + Mic Toggle + Parental Gate */}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            {!isHardSleep && onOpenLearning && (
+              <button
+                className="toddler-btn interactive"
+                onClick={onOpenLearning}
+                style={{
+                  width: 48,
+                  height: 48,
+                  backgroundColor: '#9B59B6',
+                  color: '#FFFFFF',
+                  border: '2px solid rgba(255,255,255,0.85)',
+                  boxShadow: '0 4px 12px rgba(155,89,182,0.35)'
+                }}
+                aria-label="Vừa chơi vừa học"
+                title="Chữ cái, Đếm số & Hát ca"
+              >
+                <GraduationCap size={24} />
+              </button>
+            )}
             {!isHardSleep && onToggleMic && (
               <button
                 className="toddler-btn interactive"

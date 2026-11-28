@@ -1,11 +1,12 @@
 import { CatCharacter, CatGender } from '../graphics/CatCharacter';
 import { SoundSynthesizer } from '../audio/SoundSynthesizer';
 import { ParticleSystem } from '../graphics/ParticleSystem';
-import { NeedBarsData } from '../state/StorageManager';
+import { NeedBarsData, StorageManager } from '../state/StorageManager';
 import { RoomType } from '../App';
 import { voiceMimic } from '../audio/VoiceMimicEngine';
 import { speechRecManager } from '../audio/SpeechRecognitionManager';
 import { soundSynth } from '../audio/SoundSynthesizer';
+import { KIDS_SONGS, findSongByVoiceQuery } from '../audio/SongLibrary';
 import { nativeIosAudio } from '../audio/NativeIosAudio';
 import * as THREE from 'three';
 
@@ -49,26 +50,29 @@ export class ToddlerDialogueManager {
     );
   }
 
-  // Personalize dialogue to address Lucy warmly
-  private static personalizeForLucy(text: string): string {
+  private static nextSongIndex = 0;
+
+  // Personalize dialogue to address the child's configured name warmly
+  private static personalizeForChild(text: string): string {
+    const childName = StorageManager.getChildName();
     return text
-      .replace(/bé yêu/gi, 'Lucy')
-      .replace(/bé ngoan/gi, 'Lucy ngoan')
-      .replace(/bé ơi/gi, 'Lucy ơi')
-      .replace(/của bé/gi, 'của Lucy')
-      .replace(/cho bé/gi, 'cho Lucy')
-      .replace(/cùng bé/gi, 'cùng Lucy')
-      .replace(/nha bé/gi, 'nha Lucy')
-      .replace(/chúc bé/gi, 'chúc Lucy')
-      .replace(/với bé/gi, 'với Lucy')
-      .replace(/quá bé/gi, 'quá Lucy')
-      .replace(/(?<!em )\bBé\b/g, 'Lucy')
-      .replace(/(?<!em )\bbé\b/g, 'Lucy');
+      .replace(/bé yêu/gi, childName)
+      .replace(/bé ngoan/gi, `${childName} ngoan`)
+      .replace(/bé ơi/gi, `${childName} ơi`)
+      .replace(/của bé/gi, `của ${childName}`)
+      .replace(/cho bé/gi, `cho ${childName}`)
+      .replace(/cùng bé/gi, `cùng ${childName}`)
+      .replace(/nha bé/gi, `nha ${childName}`)
+      .replace(/chúc bé/gi, `chúc ${childName}`)
+      .replace(/với bé/gi, `với ${childName}`)
+      .replace(/quá bé/gi, `quá ${childName}`)
+      .replace(/(?<!em )\bBé\b/g, childName)
+      .replace(/(?<!em )\bbé\b/g, childName);
   }
 
   // Speak with animated lip sync, speech bubble event, and high-pitch cute baby voice
   public static speak(rawText: string, cat: CatCharacter, onEnd?: () => void) {
-    const text = this.personalizeForLucy(rawText);
+    const text = this.personalizeForChild(rawText);
     // Allow new speech to interrupt stale speech cleanly
     if (this.isSpeaking) {
       if (nativeIosAudio.isNativeIos()) {
@@ -454,8 +458,8 @@ export class ToddlerDialogueManager {
     this.speak(`Hi hi ha ha! Nhột quá đi mất thôi! Vui quá bé ơi, em cười rung cả bụng luôn nè!`, cat);
   }
 
-  public static handleSing(ctx: DialogueContext) {
-    const { cat, catName, sounds, particles, needBars } = ctx;
+  public static handleSing(ctx: DialogueContext, songId?: string) {
+    const { cat, sounds, particles, needBars } = ctx;
     // Pedagogical Check: Cannot sing when hungry!
     if (needBars && needBars.hunger < 40) {
       sounds.playStomachRumble();
@@ -464,13 +468,18 @@ export class ToddlerDialogueManager {
       return;
     }
 
-    cat.triggerDanceAnimation(4.0);
-    particles.spawnStarBurst(new THREE.Vector3(0, 1.3, 0), 16);
+    const song =
+      (songId ? KIDS_SONGS.find((s) => s.id === songId) : undefined) ||
+      KIDS_SONGS[this.nextSongIndex++ % KIDS_SONGS.length];
+
+    cat.triggerDanceAnimation(5.5);
+    particles.spawnStarBurst(new THREE.Vector3(0, 1.3, 0), 18);
     sounds.playSingingSong(
       (amp) => cat.setMouthOpen(amp),
       () => {
-        this.speak(`Meo meo meo, rửa mặt như mèo! Bé cùng hát với ${catName} nha!`, cat);
-      }
+        this.speak(`${song.emoji} ${song.title}: ${song.lyrics}`, cat);
+      },
+      song.notes
     );
   }
 
@@ -816,7 +825,12 @@ export class ToddlerDialogueManager {
       return true;
     }
 
-    // 4. Sing
+    // 4. Sing (supports specific Vietnamese kids' songs!)
+    const matchedSong = findSongByVoiceQuery(cleanNoAccent);
+    if (matchedSong) {
+      this.handleSing(ctx, matchedSong.id);
+      return true;
+    }
     if (text.includes('hát') || text.includes('ca hát') || text.includes('bài hát') || text.includes('hát bài') ||
         cleanNoAccent.includes('hat') || cleanNoAccent.includes('ca hat') || cleanNoAccent.includes('bai hat') || cleanNoAccent.includes('hat bai')) {
       this.handleSing(ctx);

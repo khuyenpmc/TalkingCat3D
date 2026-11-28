@@ -32,6 +32,7 @@ export const ParentalGateModal: React.FC<ParentalGateProps> = ({
 
   // Settings inside Gate
   const [catName, setCatName] = useState(StorageManager.getCatName());
+  const [childName, setChildName] = useState(StorageManager.getChildName());
   const [screenTimeLimit, setScreenTimeLimit] = useState(StorageManager.getScreenTimeLimit());
   const [masterVolume, setMasterVolume] = useState(Math.round(audioManager.getMasterVolume() * 100));
   const [isMicEnabled, setIsMicEnabled] = useState(voiceMimic.isMicEnabled());
@@ -99,6 +100,13 @@ export const ParentalGateModal: React.FC<ParentalGateProps> = ({
     setCatName(val);
     StorageManager.setCatName(val);
     onCatNameChange(val);
+  };
+
+  // Child name save
+  const handleSaveChildName = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value.slice(0, 15);
+    setChildName(val);
+    StorageManager.setChildName(val);
   };
 
   // Screen time limit change
@@ -388,6 +396,24 @@ export const ParentalGateModal: React.FC<ParentalGateProps> = ({
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* CHILD NAME */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={{ fontWeight: 'bold' }}>Tên của Bé (Mèo sẽ gọi bé theo tên này):</span>
+              <input
+                type="text"
+                value={childName}
+                onChange={handleSaveChildName}
+                placeholder="Lucy"
+                maxLength={15}
+                style={{
+                  padding: 10,
+                  borderRadius: 10,
+                  border: '1px solid #b2bec3',
+                  fontSize: 16
+                }}
+              />
             </div>
 
             {/* CAT NAME & COLLAR TAG */}

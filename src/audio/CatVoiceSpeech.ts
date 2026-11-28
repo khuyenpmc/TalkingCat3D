@@ -49,11 +49,12 @@ export class CatVoiceSpeech {
       }
     }
 
+    const childName = StorageManager.getChildName();
     const phrases = [
-      `${catName} đây! Chào Lucy nha!`,
-      `${catName} yêu Lucy nhiều ơi là nhiều!`,
-      `Meo meo, tớ là bạn ${catName} đáng yêu của Lucy nè!`,
-      `Dạ ${catName} nghe nè! Mình cùng chơi vui nha Lucy!`
+      `${catName} đây! Chào ${childName} nha!`,
+      `${catName} yêu ${childName} nhiều ơi là nhiều!`,
+      `Meo meo, tớ là bạn ${catName} đáng yêu của ${childName} nè!`,
+      `Dạ ${catName} nghe nè! Mình cùng chơi vui nha ${childName}!`
     ];
     const text = phrases[Math.floor(Math.random() * phrases.length)];
     window.dispatchEvent(new CustomEvent('angela-speech', { detail: { text } }));

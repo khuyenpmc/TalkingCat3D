@@ -10,6 +10,7 @@ export interface NeedBarsData {
 
 const STORAGE_KEYS = {
   CAT_NAME: 'miu_cat_name',
+  CHILD_NAME: 'miu_child_name',
   CAT_GENDER: 'miu_cat_gender',
   FUR_COLOR: 'miu_fur_color_idx',
   OUTFIT: 'miu_cat_outfit',
@@ -37,6 +38,18 @@ export class StorageManager {
 
   public static setCatName(name: string) {
     localStorage.setItem(STORAGE_KEYS.CAT_NAME, name);
+  }
+
+  public static getChildName(): string {
+    const val = localStorage.getItem(STORAGE_KEYS.CHILD_NAME);
+    if (!val || !val.trim()) {
+      return 'Lucy';
+    }
+    return val.trim();
+  }
+
+  public static setChildName(name: string) {
+    localStorage.setItem(STORAGE_KEYS.CHILD_NAME, name.trim() || 'Lucy');
   }
 
   public static getCatGender(): 'boy' | 'girl' {

@@ -17,6 +17,7 @@ import { nativeIosAudio } from './audio/NativeIosAudio';
 import { StorageManager, NeedBarsData } from './state/StorageManager';
 import { OverlayUI } from './ui/OverlayUI';
 import { ParentalGateModal } from './ui/ParentalGateModal';
+import { LearningModal } from './ui/LearningModal';
 
 export type RoomType = 'living' | 'kitchen' | 'bathroom' | 'bedroom';
 
@@ -35,6 +36,7 @@ export default function App() {
   const [remainingSeconds, setRemainingSeconds] = useState<number>(StorageManager.getScreenTimeRemaining());
   const [isBedLampOn, setIsBedLampOn] = useState<boolean>(true);
   const [isParentalGateOpen, setIsParentalGateOpen] = useState<boolean>(false);
+  const [isLearningOpen, setIsLearningOpen] = useState<boolean>(false);
   const [activeBathTool, setActiveBathTool] = useState<'shower' | 'soap' | 'towel' | 'toothbrush' | null>(null);
   const [outfit, setOutfit] = useState<CatOutfit>(StorageManager.getOutfit());
   const [hasHat, setHasHat] = useState<boolean>(StorageManager.getHasHat());
@@ -332,7 +334,7 @@ export default function App() {
     if ('speechSynthesis' in window) {
       window.speechSynthesis.getVoices();
       try {
-        const unlockUtterance = new SpeechSynthesisUtterance('Chào Lucy!');
+        const unlockUtterance = new SpeechSynthesisUtterance(`Chào ${StorageManager.getChildName()}!`);
         unlockUtterance.lang = 'vi-VN';
         unlockUtterance.pitch = 1.65;
         unlockUtterance.rate = 1.0;
@@ -777,8 +779,9 @@ export default function App() {
         catRef.current.setMood('happy');
         catRef.current.triggerStretchAndYawn(3.0);
         soundSynth.playWakeUp();
+        const childName = StorageManager.getChildName();
         ToddlerDialogueManager.speak(
-          `Oa... Chào buổi sáng Lucy! Em ${catNameRef.current} ngủ dậy rồi nè, sảng khoái ghê luôn, mình cùng chơi tiếp nha Lucy!`,
+          `Oa... Chào buổi sáng ${childName}! Em ${catNameRef.current} ngủ dậy rồi nè, sảng khoái ghê luôn, mình cùng chơi tiếp nha ${childName}!`,
           catRef.current
         );
       } else {
@@ -786,8 +789,9 @@ export default function App() {
         catRef.current.setStance('lying_bed');
         catRef.current.setMood('sleepy');
         soundSynth.playGoToSleep();
+        const childName = StorageManager.getChildName();
         ToddlerDialogueManager.speak(
-          `Dạ Lucy tắt đèn rồi, em chúc Lucy ngủ thật ngon nha! Khò... khò... purr...`,
+          `Dạ ${childName} tắt đèn rồi, em chúc ${childName} ngủ thật ngon nha! Khò... khò... purr...`,
           catRef.current
         );
       }
@@ -1030,8 +1034,29 @@ export default function App() {
           }}
           isMicActive={isMicActive}
           onToggleMic={nativeIosAudio.isNativeIos() ? undefined : handleToggleMic}
+          onOpenLearning={() => setIsLearningOpen(true)}
         />
       )}
+
+      {/* Learning & Songs Modal (Vừa chơi vừa học) */}
+      <LearningModal
+        isOpen={isLearningOpen}
+        onClose={() => setIsLearningOpen(false)}
+        onSpeak={(text) => {
+          if (catRef.current) ToddlerDialogueManager.speak(text, catRef.current);
+        }}
+        onCelebrate={() => {
+          if (catRef.current && particlesRef.current) {
+            catRef.current.triggerDanceAnimation(2.5);
+            particlesRef.current.spawnHeart(new THREE.Vector3(0, 1.3, 0.3));
+            particlesRef.current.spawnStarBurst(new THREE.Vector3(0, 1.3, 0), 14);
+          }
+        }}
+        onSingSong={(songId) => {
+          const ctx = getDialogueContext();
+          if (ctx) ToddlerDialogueManager.handleSing(ctx, songId);
+        }}
+      />
 
       {/* Parental Gate Modal */}
       <ParentalGateModal
