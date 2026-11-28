@@ -19,7 +19,8 @@ const STORAGE_KEYS = {
   NEEDS: 'miu_need_bars',
   HARD_SLEEP: 'miu_hard_sleep',
   SCREEN_TIME_LIMIT: 'miu_screen_time_limit_min',
-  SCREEN_TIME_REMAINING: 'miu_screen_time_remaining_sec'
+  SCREEN_TIME_REMAINING: 'miu_screen_time_remaining_sec',
+  LEARNING_STARS: 'miu_learning_stars'
 };
 
 const DB_NAME = 'MyTalkingCatDB';
@@ -50,6 +51,18 @@ export class StorageManager {
 
   public static setChildName(name: string) {
     localStorage.setItem(STORAGE_KEYS.CHILD_NAME, name.trim() || 'Lucy');
+  }
+
+  public static getLearningStars(): number {
+    const val = localStorage.getItem(STORAGE_KEYS.LEARNING_STARS);
+    const parsed = val ? parseInt(val, 10) : 0;
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+  }
+
+  public static addLearningStar(amount = 1): number {
+    const next = this.getLearningStars() + amount;
+    localStorage.setItem(STORAGE_KEYS.LEARNING_STARS, next.toString());
+    return next;
   }
 
   public static getCatGender(): 'boy' | 'girl' {

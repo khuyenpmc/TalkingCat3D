@@ -933,6 +933,19 @@ export class ToddlerDialogueManager {
       return true;
     }
 
+    if (text.includes('đố vui') || text.includes('chơi đố') || text.includes('hỏi đi') ||
+        cleanNoAccent.includes('do vui') || cleanNoAccent.includes('choi do') || cleanNoAccent.includes('hoi di')) {
+      ctx.cat.triggerWavePawAnimation(2.5);
+      const riddles = [
+        'Đố bé nha: Con gì kêu meo meo và thích ăn cá nè?',
+        'Đố bé nè: Quả dâu tây có màu gì vậy bé ơi?',
+        'Đố bé: Một bàn tay có mấy ngón tay xinh nè?',
+        'Đố bé nha: Con vịt kêu thế nào vậy bé?'
+      ];
+      this.speak(riddles[Math.floor(Math.random() * riddles.length)], ctx.cat);
+      return true;
+    }
+
     // O. Check Calling Cat Name / Vocative ("Miu ơi", "Tom ơi", "Mèo ơi", "Miu", etc.)
     if (
       text.includes(nameLower) ||
