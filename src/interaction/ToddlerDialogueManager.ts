@@ -52,7 +52,7 @@ export class ToddlerDialogueManager {
 
   private static nextSongIndex = 0;
 
-  // Personalize dialogue to address the child's configured name warmly
+  // Personalize dialogue to address the child's configured name warmly (Unicode-safe for Vietnamese "bé")
   private static personalizeForChild(text: string): string {
     const childName = StorageManager.getChildName();
     return text
@@ -66,8 +66,8 @@ export class ToddlerDialogueManager {
       .replace(/chúc bé/gi, `chúc ${childName}`)
       .replace(/với bé/gi, `với ${childName}`)
       .replace(/quá bé/gi, `quá ${childName}`)
-      .replace(/(?<!em )\bBé\b/g, childName)
-      .replace(/(?<!em )\bbé\b/g, childName);
+      .replace(/(^|[\s,!.?:;"'()])(?<!em )Bé(?=$|[\s,!.?:;"'()])/g, `$1${childName}`)
+      .replace(/(^|[\s,!.?:;"'()])(?<!em )bé(?=$|[\s,!.?:;"'()])/g, `$1${childName}`);
   }
 
   // Speak with animated lip sync, speech bubble event, and high-pitch cute baby voice
@@ -473,15 +473,11 @@ export class ToddlerDialogueManager {
       KIDS_SONGS[this.nextSongIndex++ % KIDS_SONGS.length];
 
     StorageManager.recordSongPlayed(song.id);
-    cat.triggerDanceAnimation(5.5);
+    cat.triggerDanceAnimation(6.0);
     particles.spawnStarBurst(new THREE.Vector3(0, 1.3, 0), 18);
-    sounds.playSingingSong(
-      (amp) => cat.setMouthOpen(amp),
-      () => {
-        this.speak(`${song.emoji} ${song.title}: ${song.lyrics}`, cat);
-      },
-      song.notes
-    );
+    // Play cheerful background melody while singing the lyrics simultaneously!
+    sounds.playSingingSong(undefined, undefined, song.notes);
+    this.speak(`${song.emoji} ${song.title}: ${song.lyrics}`, cat);
   }
 
   public static handleEatGoodHabit(ctx: DialogueContext) {

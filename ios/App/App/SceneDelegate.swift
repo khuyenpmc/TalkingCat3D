@@ -43,8 +43,8 @@ public class NativeIosAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesi
     private var speechStartTime: TimeInterval = 0
     private var silenceStartTime: TimeInterval = 0
 
-    private let vadThreshold: Float = 0.018
-    private let silenceDurationSec: TimeInterval = 0.85
+    private let vadThreshold: Float = 0.020
+    private let silenceDurationSec: TimeInterval = 0.42
     private let maxRecordDurationSec: TimeInterval = 8.0
 
     // Native Vietnamese Speech Recognition
@@ -122,6 +122,15 @@ public class NativeIosAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesi
             return
         }
 
+        // Immediately lock mic BEFORE speaking to prevent capturing cat's own voice
+        audioQueue.sync {
+            self.isCatSpeaking = true
+            self.isListening = false
+            self.recordedBuffers.removeAll()
+            self.pendingUtteranceBuffers.removeAll()
+            self.stopSpeechRecognition()
+        }
+
         applySpeakerAudioSession()
 
         DispatchQueue.main.async { [weak self] in
@@ -150,6 +159,11 @@ public class NativeIosAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesi
             self?.synthesizer.stopSpeaking(at: .immediate)
             self?.pendingSpeakCall?.resolve(["spoken": false])
             self?.pendingSpeakCall = nil
+            self?.audioQueue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                if self?.synthesizer.isSpeaking == false {
+                    self?.isCatSpeaking = false
+                }
+            }
             call.resolve()
         }
     }
@@ -157,11 +171,23 @@ public class NativeIosAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesi
     public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         pendingSpeakCall?.resolve(["spoken": true])
         pendingSpeakCall = nil
+        audioQueue.asyncAfter(deadline: .now() + 0.75) { [weak self] in
+            guard let self = self else { return }
+            if !self.synthesizer.isSpeaking {
+                self.isCatSpeaking = false
+            }
+        }
     }
 
     public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         pendingSpeakCall?.resolve(["spoken": false])
         pendingSpeakCall = nil
+        audioQueue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self = self else { return }
+            if !self.synthesizer.isSpeaking {
+                self.isCatSpeaking = false
+            }
+        }
     }
 
     // MARK: - Always-On Native Voice Session (Mic VAD + Mimic + Speech Recognition)
@@ -290,7 +316,7 @@ public class NativeIosAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesi
     }
 
     private func processIncomingAudio(buffer: AVAudioPCMBuffer, format: AVAudioFormat) {
-        guard isVoiceSessionActive, !isCatSpeaking, !isPlayingMimic else { return }
+        guard isVoiceSessionActive, !isCatSpeaking, !isPlayingMimic, !synthesizer.isSpeaking, !playerNode.isPlaying else { return }
         guard let channelData = buffer.floatChannelData?[0] else { return }
 
         let frameCount = Int(buffer.frameLength)
@@ -378,8 +404,8 @@ public class NativeIosAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesi
         nextUtteranceId += 1
         pendingUtteranceBuffers[utteranceId] = snapshot
 
-        // Brief 300ms window for SFSpeechRecognizer to emit final Vietnamese transcript
-        audioQueue.asyncAfter(deadline: .now() + 0.30) { [weak self] in
+        // Fast 120ms window for SFSpeechRecognizer to emit final Vietnamese transcript
+        audioQueue.asyncAfter(deadline: .now() + 0.12) { [weak self] in
             guard let self = self else { return }
             let transcript = self.latestTranscript
             self.stopSpeechRecognition()
@@ -433,9 +459,10 @@ public class NativeIosAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesi
             for (idx, buf) in buffers.enumerated() {
                 let isLast = idx == buffers.count - 1
                 if isLast {
-                    self.playerNode.scheduleBuffer(buf) { [weak self] in
-                        self?.audioQueue.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                    self.playerNode.scheduleBuffer(buf, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+                        self?.audioQueue.asyncAfter(deadline: .now() + 0.70) { [weak self] in
                             guard let self = self else { return }
+                            self.recordedBuffers.removeAll()
                             self.isPlayingMimic = false
                             DispatchQueue.main.async {
                                 self.stopMimicLipSyncTimer()

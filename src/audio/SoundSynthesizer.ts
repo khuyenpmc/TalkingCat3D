@@ -825,7 +825,7 @@ export class SoundSynthesizer {
         const f = freq * (1 + Math.sin(u * Math.PI) * 0.03);
         phase1 += (2 * Math.PI * f) / sampleRate;
         phase2 += (2 * Math.PI * f * 2) / sampleRate;
-        pcm[startSample + j] += (Math.sin(phase1) * 0.65 + Math.sin(phase2) * 0.22) * env * 0.65;
+        pcm[startSample + j] += (Math.sin(phase1) * 0.65 + Math.sin(phase2) * 0.22) * env * 0.38;
       }
 
       const t = setTimeout(() => {
