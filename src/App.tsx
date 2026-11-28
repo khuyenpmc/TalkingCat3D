@@ -332,9 +332,9 @@ export default function App() {
     if ('speechSynthesis' in window) {
       window.speechSynthesis.getVoices();
       try {
-        const unlockUtterance = new SpeechSynthesisUtterance('Chào bé!');
+        const unlockUtterance = new SpeechSynthesisUtterance('Chào Lucy!');
         unlockUtterance.lang = 'vi-VN';
-        unlockUtterance.pitch = 1.55;
+        unlockUtterance.pitch = 1.65;
         unlockUtterance.rate = 1.0;
         unlockUtterance.volume = 0.9;
         window.speechSynthesis.speak(unlockUtterance);
@@ -778,7 +778,7 @@ export default function App() {
         catRef.current.triggerStretchAndYawn(3.0);
         soundSynth.playWakeUp();
         ToddlerDialogueManager.speak(
-          `Oa... Chào buổi sáng bé yêu! Em ${catNameRef.current} ngủ dậy rồi nè, sảng khoái ghê luôn, mình cùng chơi tiếp nha bé!`,
+          `Oa... Chào buổi sáng Lucy! Em ${catNameRef.current} ngủ dậy rồi nè, sảng khoái ghê luôn, mình cùng chơi tiếp nha Lucy!`,
           catRef.current
         );
       } else {
@@ -787,7 +787,7 @@ export default function App() {
         catRef.current.setMood('sleepy');
         soundSynth.playGoToSleep();
         ToddlerDialogueManager.speak(
-          `Dạ bé tắt đèn rồi, em chúc bé ngủ thật ngon nha! Khò... khò... purr...`,
+          `Dạ Lucy tắt đèn rồi, em chúc Lucy ngủ thật ngon nha! Khò... khò... purr...`,
           catRef.current
         );
       }

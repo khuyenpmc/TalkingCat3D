@@ -50,10 +50,10 @@ export class CatVoiceSpeech {
     }
 
     const phrases = [
-      `${catName} đây! Chào bé nha!`,
-      `${catName} yêu bé nhiều ơi là nhiều!`,
-      `Meo meo, tớ là bạn ${catName} đáng yêu của bé nè!`,
-      `Dạ ${catName} nghe nè! Mình cùng chơi vui nha bé!`
+      `${catName} đây! Chào Lucy nha!`,
+      `${catName} yêu Lucy nhiều ơi là nhiều!`,
+      `Meo meo, tớ là bạn ${catName} đáng yêu của Lucy nè!`,
+      `Dạ ${catName} nghe nè! Mình cùng chơi vui nha Lucy!`
     ];
     const text = phrases[Math.floor(Math.random() * phrases.length)];
     window.dispatchEvent(new CustomEvent('angela-speech', { detail: { text } }));
@@ -62,7 +62,7 @@ export class CatVoiceSpeech {
       const mouthInterval = setInterval(() => {
         cat.setMouthOpen(0.3 + Math.random() * 0.6);
       }, 100);
-      const spoken = await nativeIosAudio.speakVietnamese(text, 1.32, 0.5);
+      const spoken = await nativeIosAudio.speakVietnamese(text, 1.65, 0.52);
       clearInterval(mouthInterval);
       if (spoken) {
         cat.setMouthOpen(0);
@@ -86,8 +86,8 @@ export class CatVoiceSpeech {
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'vi-VN';
     if (viVoice) utterance.voice = viVoice;
-    utterance.pitch = 1.35;
-    utterance.rate = 1.0;
+    utterance.pitch = 1.6;
+    utterance.rate = 1.02;
     utterance.volume = 1.0;
 
     let finished = false;

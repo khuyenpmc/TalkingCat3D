@@ -135,8 +135,8 @@ public class NativeIosAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesi
                 ?? AVSpeechSynthesisVoice.speechVoices().first(where: { $0.language.lowercased().hasPrefix("vi") }) {
                 utterance.voice = voice
             }
-            utterance.pitchMultiplier = Float(call.getDouble("pitch") ?? 1.32)
-            utterance.rate = Float(call.getDouble("rate") ?? 0.5)
+            utterance.pitchMultiplier = Float(call.getDouble("pitch") ?? 1.65)
+            utterance.rate = Float(call.getDouble("rate") ?? 0.52)
             utterance.volume = 1.0
             self.synthesizer.speak(utterance)
         }
@@ -230,8 +230,8 @@ public class NativeIosAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesi
         if !engineConfigured {
             audioEngine.attach(playerNode)
             audioEngine.attach(pitchNode)
-            pitchNode.pitch = 550   // Cute high-pitched Talking Cat voice (+5.5 semitones)
-            pitchNode.rate = 1.12   // Slightly faster cheerful cadence
+            pitchNode.pitch = 680   // Cute baby/toddler Talking Cat voice (+6.8 semitones)
+            pitchNode.rate = 1.15   // Cheerful toddler cadence
             audioEngine.connect(playerNode, to: pitchNode, format: inputFormat)
             audioEngine.connect(pitchNode, to: audioEngine.mainMixerNode, format: inputFormat)
             engineConfigured = true

@@ -49,8 +49,26 @@ export class ToddlerDialogueManager {
     );
   }
 
-  // Speak with animated lip sync, speech bubble event, and high-pitch cute voice
-  public static speak(text: string, cat: CatCharacter, onEnd?: () => void) {
+  // Personalize dialogue to address Lucy warmly
+  private static personalizeForLucy(text: string): string {
+    return text
+      .replace(/bé yêu/gi, 'Lucy')
+      .replace(/bé ngoan/gi, 'Lucy ngoan')
+      .replace(/bé ơi/gi, 'Lucy ơi')
+      .replace(/của bé/gi, 'của Lucy')
+      .replace(/cho bé/gi, 'cho Lucy')
+      .replace(/cùng bé/gi, 'cùng Lucy')
+      .replace(/nha bé/gi, 'nha Lucy')
+      .replace(/chúc bé/gi, 'chúc Lucy')
+      .replace(/với bé/gi, 'với Lucy')
+      .replace(/quá bé/gi, 'quá Lucy')
+      .replace(/(?<!em )\bBé\b/g, 'Lucy')
+      .replace(/(?<!em )\bbé\b/g, 'Lucy');
+  }
+
+  // Speak with animated lip sync, speech bubble event, and high-pitch cute baby voice
+  public static speak(rawText: string, cat: CatCharacter, onEnd?: () => void) {
+    const text = this.personalizeForLucy(rawText);
     // Allow new speech to interrupt stale speech cleanly
     if (this.isSpeaking) {
       if (nativeIosAudio.isNativeIos()) {
@@ -88,7 +106,7 @@ export class ToddlerDialogueManager {
         cat.setMouthOpen(0.25 + Math.random() * 0.65);
       }, 100);
       watchdogTimer = setTimeout(cleanup, Math.max(4000, text.length * 140));
-      nativeIosAudio.speakVietnamese(text, 1.32, 0.5).then((spoken) => {
+      nativeIosAudio.speakVietnamese(text, 1.65, 0.52).then((spoken) => {
         if (finished) return;
         if (spoken) {
           cleanup();
@@ -117,8 +135,8 @@ export class ToddlerDialogueManager {
     if (viVoice) {
       utterance.voice = viVoice;
     }
-    utterance.pitch = 1.35; // Safe sweet pitch supported by iOS & Chrome Vietnamese voices
-    utterance.rate = 1.0;
+    utterance.pitch = 1.6; // Cute baby/toddler voice pitch
+    utterance.rate = 1.02;
     utterance.volume = 1.0;
 
     let started = false;
