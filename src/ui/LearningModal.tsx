@@ -175,10 +175,12 @@ export const LearningModal: React.FC<LearningModalProps> = ({
 
   // --- Alphabet ---
   const startLetterQuiz = () => {
-    const shuffled = [...VIETNAMESE_ALPHABET].sort(() => Math.random() - 0.5);
-    const target = shuffled[0];
+    const target = StorageManager.pickAdaptiveTarget(VIETNAMESE_ALPHABET, (i) => `letter_${i.letter}`);
+    const distractors = VIETNAMESE_ALPHABET.filter((i) => i.letter !== target.letter)
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 3);
     setLetterQuizTarget(target);
-    setLetterQuizOptions(shuffled.slice(0, 4).sort(() => Math.random() - 0.5));
+    setLetterQuizOptions([target, ...distractors].sort(() => Math.random() - 0.5));
     setIsQuizMode(true);
     onSpeak(`Đố ${childName} chữ ${target.letter} ở đâu nè?`);
   };
@@ -190,21 +192,25 @@ export const LearningModal: React.FC<LearningModalProps> = ({
 
   const handleAnswerLetterQuiz = (item: AlphabetItem) => {
     if (item.letter === letterQuizTarget.letter) {
+      StorageManager.recordLearningAttempt(`letter_${item.letter}`, true);
       const sticker = awardStar();
       const bonus = sticker ? ` ${childName} vừa mở khóa sticker ${sticker.title} rồi!` : '';
       onSpeak(`Hoan hô ${childName} giỏi quá! Đúng là chữ ${item.letter}, ${item.word} rồi nè!${bonus}`);
       setTimeout(() => startLetterQuiz(), 1800);
     } else {
+      StorageManager.recordLearningAttempt(`letter_${letterQuizTarget.letter}`, false);
       onSpeak(`Ồ, đây là chữ ${item.letter} rồi! ${childName} tìm chữ ${letterQuizTarget.letter} thử lại nha!`);
     }
   };
 
   // --- Numbers ---
   const startNumberQuiz = () => {
-    const target = NUMBER_ITEMS[Math.floor(Math.random() * NUMBER_ITEMS.length)];
+    const level = StorageManager.getLearningProfile().difficultyLevel;
+    const pool = level === 1 ? NUMBER_ITEMS.slice(0, 5) : NUMBER_ITEMS;
+    const target = StorageManager.pickAdaptiveTarget(pool, (i) => `num_${i.num}`);
     const opts = new Set<number>([target.num]);
     while (opts.size < 3) {
-      opts.add(Math.floor(Math.random() * 10) + 1);
+      opts.add(pool[Math.floor(Math.random() * pool.length)].num);
     }
     setNumberQuizTarget(target);
     setNumberQuizOptions(Array.from(opts).sort((a, b) => a - b));
@@ -222,21 +228,25 @@ export const LearningModal: React.FC<LearningModalProps> = ({
 
   const handleAnswerNumberQuiz = (num: number) => {
     if (num === numberQuizTarget.num) {
+      StorageManager.recordLearningAttempt(`num_${num}`, true);
       const sticker = awardStar();
       const bonus = sticker ? ` ${childName} được tặng thêm sticker ${sticker.title} nè!` : '';
       onSpeak(`Giỏi lắm ${childName} ơi! Đúng là ${num} ${numberQuizTarget.word} rồi!${bonus}`);
       setTimeout(() => startNumberQuiz(), 1800);
     } else {
+      StorageManager.recordLearningAttempt(`num_${numberQuizTarget.num}`, false);
       onSpeak(`Gần đúng rồi! ${childName} cùng đếm lại xem có mấy ${numberQuizTarget.word} nha!`);
     }
   };
 
   // --- Colors & Shapes ---
   const startColorQuiz = () => {
-    const shuffled = [...COLOR_SHAPE_ITEMS].sort(() => Math.random() - 0.5);
-    const target = shuffled[0];
+    const target = StorageManager.pickAdaptiveTarget(COLOR_SHAPE_ITEMS, (i) => `cs_${i.id}`);
+    const distractors = COLOR_SHAPE_ITEMS.filter((i) => i.id !== target.id)
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 3);
     setColorQuizTarget(target);
-    setColorQuizOptions(shuffled.slice(0, 4).sort(() => Math.random() - 0.5));
+    setColorQuizOptions([target, ...distractors].sort(() => Math.random() - 0.5));
     setIsQuizMode(true);
     onSpeak(`Đố ${childName} đâu là ${target.label} nè?`);
   };
@@ -248,21 +258,25 @@ export const LearningModal: React.FC<LearningModalProps> = ({
 
   const handleAnswerColorQuiz = (item: ColorShapeItem) => {
     if (item.id === colorQuizTarget.id) {
+      StorageManager.recordLearningAttempt(`cs_${item.id}`, true);
       const sticker = awardStar();
       const bonus = sticker ? ` Tuyệt vời, mở khóa sticker ${sticker.title} luôn!` : '';
       onSpeak(`Hoan hô ${childName}! Đúng là ${item.label} rồi nè!${bonus}`);
       setTimeout(() => startColorQuiz(), 1800);
     } else {
+      StorageManager.recordLearningAttempt(`cs_${colorQuizTarget.id}`, false);
       onSpeak(`Đây là ${item.label} nè! ${childName} tìm ${colorQuizTarget.label} thử lại nha!`);
     }
   };
 
   // --- English ---
   const startEnglishQuiz = () => {
-    const shuffled = [...ENGLISH_ITEMS].sort(() => Math.random() - 0.5);
-    const target = shuffled[0];
+    const target = StorageManager.pickAdaptiveTarget(ENGLISH_ITEMS, (i) => `en_${i.id}`);
+    const distractors = ENGLISH_ITEMS.filter((i) => i.id !== target.id)
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 3);
     setEnglishQuizTarget(target);
-    setEnglishQuizOptions(shuffled.slice(0, 4).sort(() => Math.random() - 0.5));
+    setEnglishQuizOptions([target, ...distractors].sort(() => Math.random() - 0.5));
     setIsQuizMode(true);
     onSpeak(`Đố ${childName}, từ ${target.en} là hình nào nè?`);
   };
@@ -274,11 +288,13 @@ export const LearningModal: React.FC<LearningModalProps> = ({
 
   const handleAnswerEnglishQuiz = (item: EnglishItem) => {
     if (item.id === englishQuizTarget.id) {
+      StorageManager.recordLearningAttempt(`en_${item.id}`, true);
       const sticker = awardStar();
       const bonus = sticker ? ` Thưởng cho ${childName} sticker ${sticker.title}!` : '';
       onSpeak(`Siêu quá ${childName} ơi! ${item.en} là ${item.vi} đó!${bonus}`);
       setTimeout(() => startEnglishQuiz(), 1800);
     } else {
+      StorageManager.recordLearningAttempt(`en_${englishQuizTarget.id}`, false);
       onSpeak(`Hình này là ${item.en}, ${item.vi} nè! ${childName} tìm ${englishQuizTarget.en} nha!`);
     }
   };

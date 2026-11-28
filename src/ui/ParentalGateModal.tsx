@@ -555,6 +555,85 @@ export const ParentalGateModal: React.FC<ParentalGateProps> = ({
                 </button>
               </div>
             </div>
+
+            {/* LEARNING PROGRESS & 7-DAY REINSTALL BACKUP */}
+            <div
+              style={{
+                backgroundColor: '#f1f2f6',
+                padding: 12,
+                borderRadius: 12,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                fontSize: 13
+              }}
+            >
+              <span style={{ fontWeight: 'bold', color: '#2d3436' }}>
+                Tiến độ học & Sao lưu dữ liệu (khi cài lại sau 7 ngày):
+              </span>
+              <div style={{ color: '#636e72' }}>
+                ⭐ Ngôi sao: <strong>{StorageManager.getLearningStars()}</strong> •{' '}
+                📈 Cấp độ: <strong>{StorageManager.getLearningProfile().difficultyLevel}</strong> •{' '}
+                🧠 Đã thuộc: <strong>{StorageManager.getMasteredCount()} mục</strong>
+              </div>
+              <div style={{ fontSize: 12, color: '#00b894', fontWeight: 600 }}>
+                ✓ iPhone tự động lưu dự phòng vào iOS Keychain (không mất khi cài đè bằng Sideloadly).
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  onClick={() => {
+                    const json = StorageManager.exportBackupJson();
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                      navigator.clipboard.writeText(json).then(
+                        () => alert('Đã sao chép mã sao lưu vào bộ nhớ tạm! Bạn có thể dán vào Ghi chú để dự phòng.'),
+                        () => prompt('Sao chép mã sao lưu này:', json)
+                      );
+                    } else {
+                      prompt('Sao chép mã sao lưu này:', json);
+                    }
+                  }}
+                  style={{
+                    flex: 1,
+                    padding: '8px 10px',
+                    borderRadius: 10,
+                    border: 'none',
+                    backgroundColor: '#0984e3',
+                    color: '#fff',
+                    fontWeight: 'bold',
+                    fontSize: 12
+                  }}
+                >
+                  Sao chép mã sao lưu
+                </button>
+                <button
+                  onClick={() => {
+                    const input = prompt('Dán mã sao lưu đã lưu trước đó vào đây:');
+                    if (!input) return;
+                    const ok = StorageManager.importBackupJson(input);
+                    if (ok) {
+                      setCatName(StorageManager.getCatName());
+                      setChildName(StorageManager.getChildName());
+                      onCatNameChange(StorageManager.getCatName());
+                      alert('Khôi phục dữ liệu học tập của bé thành công!');
+                    } else {
+                      alert('Mã sao lưu không hợp lệ, bố mẹ kiểm tra lại nhé!');
+                    }
+                  }}
+                  style={{
+                    flex: 1,
+                    padding: '8px 10px',
+                    borderRadius: 10,
+                    border: 'none',
+                    backgroundColor: '#6c5ce7',
+                    color: '#fff',
+                    fontWeight: 'bold',
+                    fontSize: 12
+                  }}
+                >
+                  Khôi phục từ mã
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </div>

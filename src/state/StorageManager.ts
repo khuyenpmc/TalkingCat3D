@@ -1,4 +1,5 @@
-// LocalStorage and IndexedDB offline persistence
+// LocalStorage, IndexedDB, and Native iOS Keychain offline persistence
+import { nativeIosAudio } from '../audio/NativeIosAudio';
 
 export interface NeedBarsData {
   fun: number;
@@ -6,6 +7,23 @@ export interface NeedBarsData {
   cleanliness: number;
   energy: number;
   lastUpdated: number;
+}
+
+export interface MasteryRecord {
+  right: number;
+  wrong: number;
+  streak: number;
+  lastSeen: number;
+}
+
+export interface ChildLearningProfile {
+  mastery: Record<string, MasteryRecord>;
+  difficultyLevel: 1 | 2 | 3;
+  favoriteSongId: string;
+  songCounts: Record<string, number>;
+  totalQuizzesAnswered: number;
+  lastPlayedDate: string;
+  streakDays: number;
 }
 
 const STORAGE_KEYS = {
@@ -20,7 +38,8 @@ const STORAGE_KEYS = {
   HARD_SLEEP: 'miu_hard_sleep',
   SCREEN_TIME_LIMIT: 'miu_screen_time_limit_min',
   SCREEN_TIME_REMAINING: 'miu_screen_time_remaining_sec',
-  LEARNING_STARS: 'miu_learning_stars'
+  LEARNING_STARS: 'miu_learning_stars',
+  LEARNING_PROFILE: 'miu_learning_profile'
 };
 
 const DB_NAME = 'MyTalkingCatDB';
@@ -39,6 +58,7 @@ export class StorageManager {
 
   public static setCatName(name: string) {
     localStorage.setItem(STORAGE_KEYS.CAT_NAME, name);
+    this.syncToNativeKeychain();
   }
 
   public static getChildName(): string {
@@ -51,6 +71,7 @@ export class StorageManager {
 
   public static setChildName(name: string) {
     localStorage.setItem(STORAGE_KEYS.CHILD_NAME, name.trim() || 'Lucy');
+    this.syncToNativeKeychain();
   }
 
   public static getLearningStars(): number {
@@ -62,7 +83,159 @@ export class StorageManager {
   public static addLearningStar(amount = 1): number {
     const next = this.getLearningStars() + amount;
     localStorage.setItem(STORAGE_KEYS.LEARNING_STARS, next.toString());
+    this.syncToNativeKeychain();
     return next;
+  }
+
+  public static getLearningProfile(): ChildLearningProfile {
+    const today = new Date().toISOString().slice(0, 10);
+    const defaultProfile: ChildLearningProfile = {
+      mastery: {},
+      difficultyLevel: 1,
+      favoriteSongId: 'me_oi_co_biet',
+      songCounts: {},
+      totalQuizzesAnswered: 0,
+      lastPlayedDate: today,
+      streakDays: 1,
+    };
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.LEARNING_PROFILE);
+      if (!raw) return defaultProfile;
+      const parsed = JSON.parse(raw) as Partial<ChildLearningProfile>;
+      return {
+        mastery: parsed.mastery || {},
+        difficultyLevel: parsed.difficultyLevel === 2 || parsed.difficultyLevel === 3 ? parsed.difficultyLevel : 1,
+        favoriteSongId: parsed.favoriteSongId || 'me_oi_co_biet',
+        songCounts: parsed.songCounts || {},
+        totalQuizzesAnswered: parsed.totalQuizzesAnswered || 0,
+        lastPlayedDate: parsed.lastPlayedDate || today,
+        streakDays: parsed.streakDays || 1,
+      };
+    } catch {
+      return defaultProfile;
+    }
+  }
+
+  public static saveLearningProfile(profile: ChildLearningProfile) {
+    localStorage.setItem(STORAGE_KEYS.LEARNING_PROFILE, JSON.stringify(profile));
+    this.syncToNativeKeychain();
+  }
+
+  public static getMasteredCount(profile?: ChildLearningProfile): number {
+    const p = profile || this.getLearningProfile();
+    return Object.values(p.mastery).filter((m) => m.streak >= 2 || m.right >= 3).length;
+  }
+
+  public static recordLearningAttempt(itemKey: string, isCorrect: boolean): ChildLearningProfile {
+    const profile = this.getLearningProfile();
+    const today = new Date().toISOString().slice(0, 10);
+
+    if (profile.lastPlayedDate !== today) {
+      const prev = new Date(profile.lastPlayedDate).getTime();
+      const curr = new Date(today).getTime();
+      const diffDays = Math.round((curr - prev) / (24 * 60 * 60 * 1000));
+      profile.streakDays = diffDays === 1 ? profile.streakDays + 1 : 1;
+      profile.lastPlayedDate = today;
+    }
+
+    const prevRecord = profile.mastery[itemKey] || { right: 0, wrong: 0, streak: 0, lastSeen: 0 };
+    if (isCorrect) {
+      prevRecord.right += 1;
+      prevRecord.streak += 1;
+      profile.totalQuizzesAnswered += 1;
+    } else {
+      prevRecord.wrong += 1;
+      prevRecord.streak = 0;
+    }
+    prevRecord.lastSeen = Date.now();
+    profile.mastery[itemKey] = prevRecord;
+
+    const mastered = this.getMasteredCount(profile);
+    profile.difficultyLevel = mastered >= 16 ? 3 : mastered >= 6 ? 2 : 1;
+
+    this.saveLearningProfile(profile);
+    return profile;
+  }
+
+  // Adaptive Spaced Repetition: prioritizes items the child missed or hasn't mastered yet
+  public static pickAdaptiveTarget<T>(items: T[], getKey: (item: T) => string): T {
+    const profile = this.getLearningProfile();
+    const scored = items.map((item) => {
+      const rec = profile.mastery[getKey(item)];
+      let weight = 5; // Never seen -> high priority
+      if (rec) {
+        if (rec.wrong > rec.right) weight = 9; // Needs gentle practice
+        else if (rec.streak === 0) weight = 7;
+        else if (rec.streak < 2) weight = 4;
+        else weight = 1; // Already mastered -> occasional review
+      }
+      return { item, score: weight + Math.random() * 3 };
+    });
+    scored.sort((a, b) => b.score - a.score);
+    return scored[0].item;
+  }
+
+  public static recordSongPlayed(songId: string) {
+    const profile = this.getLearningProfile();
+    profile.songCounts[songId] = (profile.songCounts[songId] || 0) + 1;
+    let bestId = profile.favoriteSongId;
+    let bestCount = 0;
+    for (const [id, count] of Object.entries(profile.songCounts)) {
+      if (count > bestCount) {
+        bestCount = count;
+        bestId = id;
+      }
+    }
+    profile.favoriteSongId = bestId;
+    this.saveLearningProfile(profile);
+  }
+
+  // Export & Import JSON Backup (for 7-day Sideloadly reinstalls or device transfer)
+  public static exportBackupJson(): string {
+    const payload: Record<string, string | null> = {};
+    for (const key of Object.values(STORAGE_KEYS)) {
+      payload[key] = localStorage.getItem(key);
+    }
+    return JSON.stringify({ version: 1, exportedAt: Date.now(), data: payload });
+  }
+
+  public static importBackupJson(jsonStr: string): boolean {
+    try {
+      const parsed = JSON.parse(jsonStr);
+      const data = parsed?.data as Record<string, string | null> | undefined;
+      if (!data || typeof data !== 'object') return false;
+      for (const key of Object.values(STORAGE_KEYS)) {
+        if (typeof data[key] === 'string') {
+          localStorage.setItem(key, data[key] as string);
+        }
+      }
+      this.syncToNativeKeychain();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public static syncToNativeKeychain() {
+    if (!nativeIosAudio.isNativeIos()) return;
+    const json = this.exportBackupJson();
+    nativeIosAudio.saveBackupData(json).catch(() => {});
+  }
+
+  public static async restoreFromNativeKeychainIfNeeded(): Promise<boolean> {
+    if (!nativeIosAudio.isNativeIos()) return false;
+    const hasLocalProgress =
+      localStorage.getItem(STORAGE_KEYS.LEARNING_STARS) !== null ||
+      localStorage.getItem(STORAGE_KEYS.LEARNING_PROFILE) !== null ||
+      localStorage.getItem(STORAGE_KEYS.CHILD_NAME) !== null;
+    if (hasLocalProgress) {
+      // Keep Keychain fresh with latest local progress
+      this.syncToNativeKeychain();
+      return false;
+    }
+    const backup = await nativeIosAudio.loadBackupData();
+    if (!backup) return false;
+    return this.importBackupJson(backup);
   }
 
   public static getCatGender(): 'boy' | 'girl' {

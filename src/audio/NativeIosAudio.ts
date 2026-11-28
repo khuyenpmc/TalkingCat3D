@@ -9,6 +9,8 @@ export interface NativeIosAudioPlugin {
   setCatSpeaking(options: { speaking: boolean }): Promise<void>;
   playMimicBuffer(options: { id: number }): Promise<{ played: boolean }>;
   discardMimicBuffer(options: { id: number }): Promise<void>;
+  saveBackupData(options: { data: string }): Promise<{ saved: boolean }>;
+  loadBackupData(): Promise<{ data: string }>;
   addListener(
     eventName: 'mimicState',
     listenerFunc: (data: { state: 'IDLE' | 'LISTENING' | 'MIMICKING' }) => void
@@ -119,6 +121,26 @@ class NativeIosAudioManager {
       await NativeIosAudioBridge.discardMimicBuffer({ id });
     } catch {
       // Ignore
+    }
+  }
+
+  public async saveBackupData(data: string): Promise<boolean> {
+    if (!this.isNativeIos()) return false;
+    try {
+      const res = await NativeIosAudioBridge.saveBackupData({ data });
+      return Boolean(res?.saved);
+    } catch {
+      return false;
+    }
+  }
+
+  public async loadBackupData(): Promise<string> {
+    if (!this.isNativeIos()) return '';
+    try {
+      const res = await NativeIosAudioBridge.loadBackupData();
+      return res?.data || '';
+    } catch {
+      return '';
     }
   }
 }

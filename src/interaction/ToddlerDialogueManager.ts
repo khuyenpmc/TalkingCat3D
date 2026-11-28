@@ -472,6 +472,7 @@ export class ToddlerDialogueManager {
       (songId ? KIDS_SONGS.find((s) => s.id === songId) : undefined) ||
       KIDS_SONGS[this.nextSongIndex++ % KIDS_SONGS.length];
 
+    StorageManager.recordSongPlayed(song.id);
     cat.triggerDanceAnimation(5.5);
     particles.spawnStarBurst(new THREE.Vector3(0, 1.3, 0), 18);
     sounds.playSingingSong(

@@ -69,8 +69,19 @@ export default function App() {
   const handleTriggerToothbrushRef = useRef<() => void>();
   const handleToggleBedLampRef = useRef<() => void>();
 
-  // 1. Initialize Three.js Scene and Subsystems
+  // 1. Restore Keychain Backup (if reinstalled after 7-day expiry) + Initialize Three.js Scene
   useEffect(() => {
+    StorageManager.restoreFromNativeKeychainIfNeeded().then((restored) => {
+      if (restored) {
+        setCatName(StorageManager.getCatName());
+        setGender(StorageManager.getCatGender());
+        setFurColorIndex(StorageManager.getFurColor());
+        setOutfit(StorageManager.getOutfit());
+        setHasHat(StorageManager.getHasHat());
+        setHasGlasses(StorageManager.getHasGlasses());
+      }
+    });
+
     const container = mountRef.current;
     if (!container) return;
 

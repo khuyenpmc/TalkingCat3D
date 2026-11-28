@@ -1,6 +1,7 @@
 import UIKit
 import AVFoundation
 import Speech
+import Security
 import Capacitor
 
 @objc(NativeIosAudioPlugin)
@@ -15,7 +16,9 @@ public class NativeIosAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesi
         CAPPluginMethod(name: "stopVoiceSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setCatSpeaking", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "playMimicBuffer", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "discardMimicBuffer", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "discardMimicBuffer", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "saveBackupData", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "loadBackupData", returnType: CAPPluginReturnPromise)
     ]
 
     private let synthesizer = AVSpeechSynthesizer()
@@ -462,6 +465,58 @@ public class NativeIosAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesi
     private func stopMimicLipSyncTimer() {
         lipSyncTimer?.invalidate()
         lipSyncTimer = nil
+    }
+
+    // MARK: - Persistent iOS Keychain Backup (Survives 7-day Sideloadly reinstalls)
+
+    private let keychainService = "com.talkingcat.mobilegame.backup"
+    private let keychainAccount = "childLearningBackupV1"
+
+    @objc public func saveBackupData(_ call: CAPPluginCall) {
+        let dataStr = call.getString("data") ?? ""
+        guard let encoded = dataStr.data(using: .utf8) else {
+            call.resolve(["saved": false])
+            return
+        }
+
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount
+        ]
+
+        let statusCheck = SecItemCopyMatching(query as CFDictionary, nil)
+        if statusCheck == errSecSuccess {
+            let attributesToUpdate: [String: Any] = [
+                kSecValueData as String: encoded
+            ]
+            let updateStatus = SecItemUpdate(query as CFDictionary, attributesToUpdate as CFDictionary)
+            call.resolve(["saved": updateStatus == errSecSuccess])
+        } else {
+            var addQuery = query
+            addQuery[kSecValueData as String] = encoded
+            addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+            call.resolve(["saved": addStatus == errSecSuccess])
+        }
+    }
+
+    @objc public func loadBackupData(_ call: CAPPluginCall) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecSuccess, let data = item as? Data, let str = String(data: data, encoding: .utf8) {
+            call.resolve(["data": str])
+        } else {
+            call.resolve(["data": ""])
+        }
     }
 }
 
