@@ -1,5 +1,6 @@
 import UIKit
 import AVFoundation
+import Speech
 import Capacitor
 
 @objc(NativeIosAudioPlugin)
@@ -9,12 +10,48 @@ public class NativeIosAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesi
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "configureAudioSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "speak", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "stopSpeaking", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "stopSpeaking", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "startVoiceSession", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "stopVoiceSession", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setCatSpeaking", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "playMimicBuffer", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "discardMimicBuffer", returnType: CAPPluginReturnPromise)
     ]
 
     private let synthesizer = AVSpeechSynthesizer()
     private var pendingSpeakCall: CAPPluginCall?
     private var observerRegistered = false
+
+    // Native Audio Engine for always-on Mic VAD + Pitch-shifted Mimic Playback
+    private let audioEngine = AVAudioEngine()
+    private let playerNode = AVAudioPlayerNode()
+    private let pitchNode = AVAudioUnitTimePitch()
+    private var engineConfigured = false
+    private var tapInstalled = false
+
+    private var isVoiceSessionActive = false
+    private var isCatSpeaking = false
+    private var isPlayingMimic = false
+    private var isListening = false
+
+    private var recordedBuffers: [AVAudioPCMBuffer] = []
+    private var pendingUtteranceBuffers: [Int: [AVAudioPCMBuffer]] = [:]
+    private var nextUtteranceId = 1
+    private var speechStartTime: TimeInterval = 0
+    private var silenceStartTime: TimeInterval = 0
+
+    private let vadThreshold: Float = 0.018
+    private let silenceDurationSec: TimeInterval = 0.85
+    private let maxRecordDurationSec: TimeInterval = 8.0
+
+    // Native Vietnamese Speech Recognition
+    private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "vi-VN"))
+    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var recognitionTask: SFSpeechRecognitionTask?
+    private var latestTranscript = ""
+
+    private var lipSyncTimer: Timer?
+    private let audioQueue = DispatchQueue(label: "com.talkingcat.nativeaudio")
 
     public override func load() {
         synthesizer.delegate = self
@@ -34,6 +71,10 @@ public class NativeIosAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesi
     }
 
     @objc private func handleRouteChange(_ notification: Notification) {
+        enforceSpeakerIfNoHeadphones()
+    }
+
+    private func enforceSpeakerIfNoHeadphones() {
         let session = AVAudioSession.sharedInstance()
         let outputs = session.currentRoute.outputs
         let hasExternalHeadphones = outputs.contains {
@@ -57,16 +98,7 @@ public class NativeIosAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesi
                 options: [.defaultToSpeaker, .allowBluetooth, .mixWithOthers]
             )
             try session.setActive(true)
-            let outputs = session.currentRoute.outputs
-            let hasExternalHeadphones = outputs.contains {
-                $0.portType == .headphones ||
-                $0.portType == .bluetoothA2DP ||
-                $0.portType == .bluetoothHFP ||
-                $0.portType == .bluetoothLE
-            }
-            if !hasExternalHeadphones {
-                try session.overrideOutputAudioPort(.speaker)
-            }
+            enforceSpeakerIfNoHeadphones()
             return true
         } catch {
             return false
@@ -77,6 +109,8 @@ public class NativeIosAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesi
         let ok = applySpeakerAudioSession()
         call.resolve(["active": ok])
     }
+
+    // MARK: - Native Text-to-Speech
 
     @objc public func speak(_ call: CAPPluginCall) {
         let text = call.getString("text") ?? ""
@@ -125,6 +159,309 @@ public class NativeIosAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesi
     public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         pendingSpeakCall?.resolve(["spoken": false])
         pendingSpeakCall = nil
+    }
+
+    // MARK: - Always-On Native Voice Session (Mic VAD + Mimic + Speech Recognition)
+
+    @objc public func startVoiceSession(_ call: CAPPluginCall) {
+        AVAudioSession.sharedInstance().requestRecordPermission { [weak self] micGranted in
+            guard let self = self else { return }
+            if !micGranted {
+                call.resolve(["active": false, "reason": "mic_denied"])
+                return
+            }
+
+            SFSpeechRecognizer.requestAuthorization { [weak self] _ in
+                guard let self = self else { return }
+                DispatchQueue.main.async {
+                    let started = self.setupAndStartAudioEngine()
+                    call.resolve(["active": started])
+                }
+            }
+        }
+    }
+
+    @objc public func stopVoiceSession(_ call: CAPPluginCall) {
+        audioQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.isVoiceSessionActive = false
+            self.isListening = false
+            self.recordedBuffers.removeAll()
+            self.stopSpeechRecognition()
+            if self.tapInstalled {
+                self.audioEngine.inputNode.removeTap(onBus: 0)
+                self.tapInstalled = false
+            }
+            if self.audioEngine.isRunning {
+                self.audioEngine.stop()
+            }
+            call.resolve()
+        }
+    }
+
+    @objc public func setCatSpeaking(_ call: CAPPluginCall) {
+        let speaking = call.getBool("speaking") ?? false
+        audioQueue.async { [weak self] in
+            guard let self = self else { return }
+            if speaking {
+                self.isCatSpeaking = true
+                self.isListening = false
+                self.recordedBuffers.removeAll()
+                self.stopSpeechRecognition()
+            } else {
+                // Brief 400ms anti-echo buffer after cat finishes speaking
+                self.audioQueue.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                    self?.isCatSpeaking = false
+                }
+            }
+            call.resolve()
+        }
+    }
+
+    private func setupAndStartAudioEngine() -> Bool {
+        applySpeakerAudioSession()
+
+        let inputNode = audioEngine.inputNode
+        let inputFormat = inputNode.outputFormat(forBus: 0)
+        guard inputFormat.sampleRate > 0 && inputFormat.channelCount > 0 else {
+            return false
+        }
+
+        if !engineConfigured {
+            audioEngine.attach(playerNode)
+            audioEngine.attach(pitchNode)
+            pitchNode.pitch = 550   // Cute high-pitched Talking Cat voice (+5.5 semitones)
+            pitchNode.rate = 1.12   // Slightly faster cheerful cadence
+            audioEngine.connect(playerNode, to: pitchNode, format: inputFormat)
+            audioEngine.connect(pitchNode, to: audioEngine.mainMixerNode, format: inputFormat)
+            engineConfigured = true
+        }
+
+        if !tapInstalled {
+            inputNode.installTap(onBus: 0, bufferSize: 2048, format: inputFormat) { [weak self] buffer, _ in
+                self?.processIncomingAudio(buffer: buffer, format: inputFormat)
+            }
+            tapInstalled = true
+        }
+
+        if !audioEngine.isRunning {
+            do {
+                audioEngine.prepare()
+                try audioEngine.start()
+            } catch {
+                return false
+            }
+        }
+
+        isVoiceSessionActive = true
+        enforceSpeakerIfNoHeadphones()
+        return true
+    }
+
+    private func startSpeechRecognition() {
+        stopSpeechRecognition()
+        guard let recognizer = speechRecognizer, recognizer.isAvailable else { return }
+
+        latestTranscript = ""
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        recognitionRequest = request
+
+        recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            guard let self = self else { return }
+            if let result = result {
+                self.latestTranscript = result.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if error != nil || (result?.isFinal ?? false) {
+                self.recognitionRequest = nil
+                self.recognitionTask = nil
+            }
+        }
+    }
+
+    private func stopSpeechRecognition() {
+        recognitionRequest?.endAudio()
+        recognitionRequest = nil
+        recognitionTask?.cancel()
+        recognitionTask = nil
+    }
+
+    private func processIncomingAudio(buffer: AVAudioPCMBuffer, format: AVAudioFormat) {
+        guard isVoiceSessionActive, !isCatSpeaking, !isPlayingMimic else { return }
+        guard let channelData = buffer.floatChannelData?[0] else { return }
+
+        let frameCount = Int(buffer.frameLength)
+        if frameCount == 0 { return }
+
+        var sumSquares: Float = 0
+        for i in 0..<frameCount {
+            let s = channelData[i]
+            sumSquares += s * s
+        }
+        let rms = sqrt(sumSquares / Float(frameCount))
+        let now = Date().timeIntervalSince1970
+
+        audioQueue.async { [weak self] in
+            guard let self = self else { return }
+            guard self.isVoiceSessionActive, !self.isCatSpeaking, !self.isPlayingMimic else { return }
+
+            if rms > self.vadThreshold {
+                if !self.isListening {
+                    self.isListening = true
+                    self.speechStartTime = now
+                    self.recordedBuffers.removeAll()
+                    self.startSpeechRecognition()
+                    DispatchQueue.main.async {
+                        self.notifyListeners("mimicState", data: ["state": "LISTENING"])
+                    }
+                }
+                self.silenceStartTime = 0
+                if let copy = self.copyPCMBuffer(buffer, format: format) {
+                    self.recordedBuffers.append(copy)
+                }
+                self.recognitionRequest?.append(buffer)
+                let amp = min(1.0, Double(rms) * 6.0)
+                DispatchQueue.main.async {
+                    self.notifyListeners("lipSync", data: ["amplitude": amp])
+                }
+            } else if self.isListening {
+                if let copy = self.copyPCMBuffer(buffer, format: format) {
+                    self.recordedBuffers.append(copy)
+                }
+                self.recognitionRequest?.append(buffer)
+
+                if self.silenceStartTime == 0 {
+                    self.silenceStartTime = now
+                } else if (now - self.silenceStartTime) > self.silenceDurationSec ||
+                          (now - self.speechStartTime) > self.maxRecordDurationSec {
+                    self.finalizeCurrentUtterance(sampleRate: format.sampleRate)
+                }
+            }
+        }
+    }
+
+    private func copyPCMBuffer(_ buffer: AVAudioPCMBuffer, format: AVAudioFormat) -> AVAudioPCMBuffer? {
+        guard let copy = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: buffer.frameLength) else {
+            return nil
+        }
+        copy.frameLength = buffer.frameLength
+        if let src = buffer.floatChannelData, let dst = copy.floatChannelData {
+            for ch in 0..<Int(format.channelCount) {
+                memcpy(dst[ch], src[ch], Int(buffer.frameLength) * MemoryLayout<Float>.size)
+            }
+        }
+        return copy
+    }
+
+    private func finalizeCurrentUtterance(sampleRate: Double) {
+        isListening = false
+        let totalFrames = recordedBuffers.reduce(0) { $0 + Int($1.frameLength) }
+        let snapshot = recordedBuffers
+        recordedBuffers.removeAll()
+
+        recognitionRequest?.endAudio()
+
+        // Ignore tiny coughs/taps (< 0.28s)
+        if Double(totalFrames) < sampleRate * 0.28 {
+            stopSpeechRecognition()
+            DispatchQueue.main.async {
+                self.notifyListeners("lipSync", data: ["amplitude": 0.0])
+                self.notifyListeners("mimicState", data: ["state": "IDLE"])
+            }
+            return
+        }
+
+        let utteranceId = nextUtteranceId
+        nextUtteranceId += 1
+        pendingUtteranceBuffers[utteranceId] = snapshot
+
+        // Brief 300ms window for SFSpeechRecognizer to emit final Vietnamese transcript
+        audioQueue.asyncAfter(deadline: .now() + 0.30) { [weak self] in
+            guard let self = self else { return }
+            let transcript = self.latestTranscript
+            self.stopSpeechRecognition()
+            DispatchQueue.main.async {
+                self.notifyListeners("voiceUtteranceReady", data: [
+                    "id": utteranceId,
+                    "transcript": transcript
+                ])
+            }
+        }
+    }
+
+    @objc public func discardMimicBuffer(_ call: CAPPluginCall) {
+        let id = call.getInt("id") ?? -1
+        audioQueue.async { [weak self] in
+            self?.pendingUtteranceBuffers.removeValue(forKey: id)
+            DispatchQueue.main.async {
+                self?.notifyListeners("lipSync", data: ["amplitude": 0.0])
+                self?.notifyListeners("mimicState", data: ["state": "IDLE"])
+            }
+            call.resolve()
+        }
+    }
+
+    @objc public func playMimicBuffer(_ call: CAPPluginCall) {
+        let id = call.getInt("id") ?? -1
+        audioQueue.async { [weak self] in
+            guard let self = self else { return }
+            guard let buffers = self.pendingUtteranceBuffers.removeValue(forKey: id), !buffers.isEmpty else {
+                DispatchQueue.main.async {
+                    self.notifyListeners("lipSync", data: ["amplitude": 0.0])
+                    self.notifyListeners("mimicState", data: ["state": "IDLE"])
+                }
+                call.resolve(["played": false])
+                return
+            }
+
+            self.applySpeakerAudioSession()
+            self.isPlayingMimic = true
+
+            DispatchQueue.main.async {
+                self.notifyListeners("mimicState", data: ["state": "MIMICKING"])
+                self.startMimicLipSyncTimer()
+            }
+
+            if !self.audioEngine.isRunning {
+                try? self.audioEngine.start()
+            }
+
+            self.playerNode.stop()
+            for (idx, buf) in buffers.enumerated() {
+                let isLast = idx == buffers.count - 1
+                if isLast {
+                    self.playerNode.scheduleBuffer(buf) { [weak self] in
+                        self?.audioQueue.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                            guard let self = self else { return }
+                            self.isPlayingMimic = false
+                            DispatchQueue.main.async {
+                                self.stopMimicLipSyncTimer()
+                                self.notifyListeners("lipSync", data: ["amplitude": 0.0])
+                                self.notifyListeners("mimicState", data: ["state": "IDLE"])
+                            }
+                        }
+                    }
+                } else {
+                    self.playerNode.scheduleBuffer(buf, completionHandler: nil)
+                }
+            }
+            self.playerNode.play()
+            call.resolve(["played": true])
+        }
+    }
+
+    private func startMimicLipSyncTimer() {
+        stopMimicLipSyncTimer()
+        lipSyncTimer = Timer.scheduledTimer(withTimeInterval: 0.07, repeats: true) { [weak self] _ in
+            guard let self = self, self.isPlayingMimic else { return }
+            let amp = 0.25 + Double.random(in: 0.0...0.65)
+            self.notifyListeners("lipSync", data: ["amplitude": amp])
+        }
+    }
+
+    private func stopMimicLipSyncTimer() {
+        lipSyncTimer?.invalidate()
+        lipSyncTimer = nil
     }
 }
 

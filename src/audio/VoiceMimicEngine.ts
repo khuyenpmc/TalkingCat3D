@@ -1,4 +1,5 @@
 import { audioManager } from './AudioContextManager';
+import { nativeIosAudio } from './NativeIosAudio';
 
 export type MimicState = 'IDLE' | 'LISTENING' | 'MIMICKING';
 
@@ -208,6 +209,7 @@ export class VoiceMimicEngine {
   }
 
   public setCatSpeaking(isSpeaking: boolean) {
+    nativeIosAudio.setCatSpeaking(isSpeaking).catch(() => {});
     if (isSpeaking) {
       this.isMutedForTTS = true;
       this.cancelCurrentRecording();
@@ -224,6 +226,11 @@ export class VoiceMimicEngine {
 
   public setEnabled(enabled: boolean) {
     this.isEnabled = enabled;
+    if (!enabled) {
+      nativeIosAudio.setCatSpeaking(true).catch(() => {});
+    } else {
+      nativeIosAudio.setCatSpeaking(false).catch(() => {});
+    }
     if (!enabled && this.isListening) {
       this.isListening = false;
       if (this.onStateChangeCb) this.onStateChangeCb('IDLE');

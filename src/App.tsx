@@ -13,6 +13,7 @@ import { ToddlerDialogueManager, DialogueContext } from './interaction/ToddlerDi
 import { speechRecManager } from './audio/SpeechRecognitionManager';
 import { soundSynth } from './audio/SoundSynthesizer';
 import { voiceMimic } from './audio/VoiceMimicEngine';
+import { nativeIosAudio } from './audio/NativeIosAudio';
 import { StorageManager, NeedBarsData } from './state/StorageManager';
 import { OverlayUI } from './ui/OverlayUI';
 import { ParentalGateModal } from './ui/ParentalGateModal';
@@ -342,14 +343,61 @@ export default function App() {
       }
     }
 
-    // On desktop/Android start Mic automatically; on iOS keep Mic off until tapped so loudspeaker stays active!
-    const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
-    if (!isIOS) {
+    if (nativeIosAudio.isNativeIos()) {
+      // Native iOS Capacitor uses AVAudioEngine + AVAudioSession (.playAndRecord + .defaultToSpeaker):
+      // always-on mic + loudspeaker simultaneously without needing a manual Mic toggle!
       await startVoiceSession();
+    } else {
+      // On desktop/Android start Mic automatically; on iOS Safari web keep Mic off until tapped
+      const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (!isIOS) {
+        await startVoiceSession();
+      }
     }
   };
 
   const startVoiceSession = async () => {
+    if (nativeIosAudio.isNativeIos()) {
+      const ok = await nativeIosAudio.startVoiceSession({
+        onStateChange: (state) => {
+          if (!catRef.current) return;
+          if (state === 'LISTENING') {
+            catRef.current.setListening(true);
+          } else if (state === 'IDLE') {
+            catRef.current.setListening(false);
+            catRef.current.setMouthOpen(0);
+          }
+        },
+        onLipSync: (amp) => {
+          catRef.current?.setMouthOpen(amp);
+        },
+        onUtteranceReady: (id, transcript) => {
+          if (catRef.current?.getIsSleeping()) {
+            nativeIosAudio.discardMimicBuffer(id);
+            return;
+          }
+          if (transcript && catRef.current && particlesRef.current) {
+            const ctx: DialogueContext = {
+              cat: catRef.current,
+              catName: catNameRef.current,
+              gender: genderRef.current,
+              needBars: needBarsRef.current,
+              activeRoom: activeRoomRef.current,
+              sounds: soundSynth,
+              particles: particlesRef.current,
+            };
+            const handled = ToddlerDialogueManager.processVoiceCommand(transcript, ctx);
+            if (handled) {
+              nativeIosAudio.discardMimicBuffer(id);
+              return;
+            }
+          }
+          nativeIosAudio.playMimicBuffer(id);
+        },
+      });
+      setIsMicActive(ok);
+      return;
+    }
     // Start Continuous Speech Recognition for Toddler Voice Commands (Vietnamese)
     speechRecManager.start((transcript) => {
       if (!catRef.current || !particlesRef.current) return;
@@ -981,7 +1029,7 @@ export default function App() {
             catRef.current?.setGlasses(next);
           }}
           isMicActive={isMicActive}
-          onToggleMic={handleToggleMic}
+          onToggleMic={nativeIosAudio.isNativeIos() ? undefined : handleToggleMic}
         />
       )}
 
